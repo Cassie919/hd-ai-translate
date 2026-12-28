@@ -125,6 +125,31 @@ public class SessionService {
     }
 
     /**
+     * 用本次全量翻译结果替换会话中的旧译文（重试时避免累积重复与失败占位项）
+     */
+    public void replaceTranslateItems(String sessionId, List<TranslateItem> items) {
+        try {
+            SessionData data = getSessionData(sessionId);
+            if (data != null) {
+                data.setTranslateItems(new ArrayList<>(items));
+
+                SessionMeta meta = getSessionMeta(sessionId);
+                if (meta != null) {
+                    meta.setStatus("IN_PROGRESS");
+                    saveSession(sessionId, meta, data);
+                } else {
+                    RBucket<String> bucket = redissonClient.getBucket(SESSION_DATA_PREFIX + sessionId);
+                    bucket.set(objectMapper.writeValueAsString(data), SESSION_TTL_MINUTES, TimeUnit.MINUTES);
+                }
+
+                log.info("替换翻译结果: sessionId={}, 条数={}", sessionId, items.size());
+            }
+        } catch (Exception e) {
+            log.error("替换翻译结果失败: {}", sessionId, e);
+        }
+    }
+
+    /**
      * 添加翻译结果
      */
     public void addTranslateItems(String sessionId, List<TranslateItem> items) {

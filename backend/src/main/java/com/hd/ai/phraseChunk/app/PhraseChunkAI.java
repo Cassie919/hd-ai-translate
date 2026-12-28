@@ -1,9 +1,10 @@
 package com.hd.ai.phraseChunk.app;
 
+import com.hd.ai.common.interceptor.UserContext;
+import com.hd.ai.common.service.DynamicAiModelService;
 import com.hd.ai.phraseChunk.dto.PhraseChunkItem;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Component;
 
@@ -13,15 +14,15 @@ import java.util.List;
 @Slf4j
 public class PhraseChunkAI {
 
-    private final ChatClient chatClient;
+    private final DynamicAiModelService dynamicAiModelService;
 
-    public PhraseChunkAI(ChatModel dashscopeChatModel) {
-        chatClient = ChatClient.builder(dashscopeChatModel)
-                .build();
+    public PhraseChunkAI(DynamicAiModelService dynamicAiModelService) {
+        this.dynamicAiModelService = dynamicAiModelService;
     }
 
     public List<PhraseChunkItem> ask(String message) {
         log.info("开始意群划分请求");
+        ChatClient chatClient = dynamicAiModelService.resolveChatClient(UserContext.getUserId());
         List<PhraseChunkItem> result = chatClient
                 .prompt()
                 .user(message)

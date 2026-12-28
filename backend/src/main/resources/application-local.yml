@@ -15,10 +15,10 @@ spring:
     show-sql: true
   ai:
     dashscope:
-      api-key: sk-28653b7663bb407d874494b043b06b3b
+      api-key: sk-ws-H.XXMRLLX.Q4be.MEUCIQCryug4UcjISCX04VbCMlGjVcZ-nde_W5rngd-F7J0uMAIgFNlM5bJk0YcnednAWAdK0J-hofO80eva1G4MhWvUSJI
       chat:
         options:
-          model: deepseek-v4-flash-0731
+          model: qwen4-35b-a3b
 
 redisson:
   singleServerConfig:

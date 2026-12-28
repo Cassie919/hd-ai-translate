@@ -3,6 +3,8 @@ package com.hd.ai.chat.app;
 import com.hd.ai.chat.dto.ChatHistoryResponse;
 import com.hd.ai.chat.dto.ChatMessageItem;
 import com.hd.ai.chat.memory.RedisChatMemoryRepository;
+import com.hd.ai.common.interceptor.UserContext;
+import com.hd.ai.common.service.DynamicAiModelService;
 import com.hd.ai.skill.EnglishLearningSkill;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -25,30 +27,27 @@ import java.util.stream.Collectors;
 @Component
 @Slf4j
 public class ChatApp {
-    private final ChatClient chatClient;
+    private final DynamicAiModelService dynamicAiModelService;
 
-    @Resource
-    private ToolCallback[] allTools;
+    /**
+     * 对话记忆 Advisor：依赖 Redis 记忆仓库，与具体 model 无关，构建一次即可复用。
+     */
+    private final MessageChatMemoryAdvisor chatMemoryAdvisor;
+
 
 
     @Autowired
     private EnglishLearningSkill englishLearningSkill;
-/*初始化*/
-    public ChatApp(ChatModel dashscopeChatModel, RedisChatMemoryRepository chatMemoryRepository){
+
+    /*初始化*/
+    public ChatApp(DynamicAiModelService dynamicAiModelService, RedisChatMemoryRepository chatMemoryRepository) {
+        this.dynamicAiModelService = dynamicAiModelService;
         // 初始化基于 Redis 的对话记忆（持久化到 Redis，重启后仍可复用历史）
         MessageWindowChatMemory chatMemory = MessageWindowChatMemory.builder()
                 .chatMemoryRepository(chatMemoryRepository)
                 .maxMessages(20)
                 .build();
-        chatClient = ChatClient.builder(dashscopeChatModel)
-                .defaultAdvisors(
-                        MessageChatMemoryAdvisor.builder(chatMemory).build()
-                        // 自定义日志 Advisor，可按需开启
-//                        ,new MyLoggerAdvisor()
-//                        // 自定义推理增强 Advisor，可按需开启
-//                       ,new ReReadingAdvisor()
-                )
-                .build();
+        this.chatMemoryAdvisor = MessageChatMemoryAdvisor.builder(chatMemory).build();
     }
 
 
@@ -75,6 +74,12 @@ public class ChatApp {
      */
     public String doChat(String message, String chatId) {
         try {
+            // 运行时按当前用户动态解析 ChatModel 并构建 ChatClient
+            ChatModel chatModel = dynamicAiModelService.resolveChatModel(UserContext.getUserId());
+            ChatClient chatClient = ChatClient.builder(chatModel)
+                    .defaultAdvisors(chatMemoryAdvisor)
+                    .build();
+
             ChatResponse chatResponse = chatClient
                     .prompt(englishLearningSkill.getPrompt())
                     .user(message)

@@ -104,6 +104,34 @@ export async function lemmatizeWords(words) {
 }
 
 /**
+ * 查询当前用户生效的 AI 模型配置（个人优先，否则全局默认；apiKey 脱敏回显）
+ * @returns {Promise<{apiKey: string, model: string, source: string, personal: boolean}>}
+ */
+export async function getAiConfig() {
+  const res = await axios.get('/api/ai-config')
+  return res.data
+}
+
+/**
+ * 保存当前用户的个人 AI 模型配置（空字段表示保持不变）
+ * @param {{apiKey?: string, model?: string}} config 待保存的配置
+ * @returns {Promise<{success: boolean, message: string}>}
+ */
+export async function saveAiConfig(config = {}) {
+  const res = await axios.put('/api/ai-config', config)
+  return res.data
+}
+
+/**
+ * 删除当前用户的个人 AI 模型配置，回落到全局默认
+ * @returns {Promise<{success: boolean, message: string}>}
+ */
+export async function deleteAiConfig() {
+  const res = await axios.delete('/api/ai-config')
+  return res.data
+}
+
+/**
  * 设置墨墨 API Token（后端会先探活校验，无效则不保存）
  * @param {string} token 墨墨 API Token
  * @returns {Promise<{success: boolean, message: string, notepadId?: string}>}

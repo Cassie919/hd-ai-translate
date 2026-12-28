@@ -58,7 +58,8 @@
                   class="step-item"
                   :class="{
                     'is-active': currentStep === index,
-                    'is-done': index < currentStep
+                    'is-done': index < currentStep,
+                    'is-disabled': index === 1 && translating
                   }"
                   @click="selectStep(index)"
                 >
@@ -325,7 +326,7 @@
       </template>
     </el-dialog>
 
-    <!-- 配置墨墨 Token 弹窗 -->
+    <!-- 配置弹窗：模型配置 + 墨墨 Token -->
     <el-dialog
       v-model="showConfigDialog"
       title="配置"
@@ -333,24 +334,72 @@
       :close-on-click-modal="false"
     >
       <div class="config-dialog-body">
-        <div class="config-field-label">墨墨 API Token</div>
-        <el-input
-          v-model="momoToken"
-          type="password"
-          show-password
-          clearable
-          placeholder="请输入墨墨 API Token"
-          @keyup.enter="handleConfigConfirm"
-        />
+        <!-- 模型配置（个人优先，未配置时回落全局默认） -->
+        <div class="config-section-title">模型配置</div>
+        <div v-if="aiConfig && !aiKeyEditing" class="config-status-row">
+          <span class="config-field-label">API Key</span>
+          <span class="config-status-value">{{ aiConfig.apiKey || '未配置' }}</span>
+          <el-tag size="small" :type="aiConfig.personal ? 'success' : 'info'">
+            {{ aiConfig.personal ? '个人配置' : '全局默认' }}
+          </el-tag>
+          <el-button link type="primary" class="config-reset-btn" @click="handleResetAiKey">重新设置</el-button>
+        </div>
+        <template v-else>
+          <div class="config-field-label">API Key</div>
+          <el-input
+            v-model="aiApiKey"
+            type="password"
+            show-password
+            clearable
+            placeholder="请输入个人模型 API Key（留空保持不变）"
+          />
+        </template>
+        <div class="config-field-label">Model</div>
+        <el-input v-model="aiModel" clearable placeholder="如 gpt-4o-mini（留空保持不变）" />
         <p class="config-hint">
-          获取方式：墨墨背单词 App → 我的 → 更多设置 → 实验功能 → 开放 API。
-          保存时会自动校验 Token 有效性。
+          个人模型配置仅本人生效，未配置时使用全局默认。API Key 出于安全只回显脱敏值，修改时重新输入即可。
+        </p>
+        <div v-if="aiConfig && aiConfig.personal" class="config-reset-default">
+          <el-button link type="danger" :loading="savingAiConfig" @click="handleDeleteAiConfig">恢复全局默认配置</el-button>
+        </div>
+        <div class="config-divider"></div>
+
+        <!-- 墨墨 Token：已配置且非编辑态：只读展示，出于安全不回显明文 -->
+        <div v-if="tokenConfigured && !tokenEditing" class="config-status-row">
+          <span class="config-field-label">墨墨 API Token</span>
+          <span class="config-status-value">已配置 ••••••••</span>
+          <el-button link type="primary" class="config-reset-btn" @click="handleResetToken">重新设置</el-button>
+        </div>
+        <template v-else>
+          <div class="config-field-label">墨墨 API Token</div>
+          <el-input
+            v-model="momoToken"
+            type="password"
+            show-password
+            clearable
+            :placeholder="tokenConfigured ? '请输入新的墨墨 API Token' : '请输入墨墨 API Token'"
+            @keyup.enter="handleConfigConfirm"
+          />
+        </template>
+        <p class="config-hint">
+          <template v-if="tokenConfigured && !tokenEditing">
+            当前已配置 Token（出于安全考虑不回显明文）。如需更换，请点击「重新设置」。
+          </template>
+          <template v-else>
+            获取方式：墨墨背单词 App → 我的 → 更多设置 → 实验功能 → 开放 API。
+            保存时会自动校验 Token 有效性。
+          </template>
         </p>
       </div>
 
       <template #footer>
         <el-button class="dialog-btn" @click="handleConfigCancel">取消</el-button>
-        <el-button class="dialog-btn dialog-btn-primary" type="primary" :loading="savingToken" @click="handleConfigConfirm">保存</el-button>
+        <el-button
+          class="dialog-btn dialog-btn-primary"
+          type="primary"
+          :loading="savingToken || savingAiConfig"
+          @click="handleConfigConfirm"
+        >保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -361,7 +410,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import axios from 'axios'
 import sessionManager from '@/utils/session'
-import { getChapterContent, translateChapter, phraseChunk, getWordExamples, lemmatizeWords, addMaiMemoWords, pushMaiMemo, setMaiMemoToken, getMaiMemoTokenStatus } from '@/utils/api'
+import { getChapterContent, translateChapter, phraseChunk, getWordExamples, lemmatizeWords, addMaiMemoWords, pushMaiMemo, setMaiMemoToken, getMaiMemoTokenStatus, getAiConfig, saveAiConfig, deleteAiConfig } from '@/utils/api'
 
 // 步骤定义
 const steps = ['文档', '翻译', '意群', '单词', '墨墨']
@@ -416,6 +465,20 @@ const momoToken = ref('')
 const savingToken = ref(false)
 // 是否已配置墨墨 Token：true 已配置 / false 未配置 / null 未知
 const momoTokenSet = ref(null)
+// 是否处于"重新设置"编辑态（已配置时默认只读展示）
+const tokenEditing = ref(false)
+// 是否已配置（仅明确为 true 时才按已配置处理）
+const tokenConfigured = computed(() => momoTokenSet.value === true)
+
+// ---------- 个人模型配置 ----------
+// 当前生效的 AI 模型配置（后端解析：个人优先，否则全局默认）
+const aiConfig = ref(null)
+// 编辑态输入
+const aiApiKey = ref('')
+const aiModel = ref('')
+// API Key 处于"重新设置"编辑态（已加载到配置时默认只读展示）
+const aiKeyEditing = ref(false)
+const savingAiConfig = ref(false)
 
 // 优先使用浏览器内置的 Intl.Segmenter（按 Unicode 词边界切分，更准），不支持时退回正则
 const wordSegmenter =
@@ -737,6 +800,10 @@ async function selectChapter(chapter) {
 }
 
 function selectStep(index) {
+  // 正在翻译时，"翻译"步骤不可点击
+  if (index === 1 && translating.value) {
+    return
+  }
   currentStep.value = index
   // 点击"翻译"步骤时，先翻译章节，再对翻译结果做意群划分
   if (index === 1) {
@@ -756,15 +823,19 @@ async function runTranslate() {
     ElMessage.warning('会话已失效，请重新上传文档')
     return
   }
-  // 已翻译过则直接展示，避免重复请求
-  if (translateItems.value.length > 0) {
-    return
-  }
-
   translating.value = true
+  // 重新翻译：清空旧译文与旧意群，避免失败时残留上次结果、成功后意群不重算
+  translateItems.value = []
+  phraseChunkItems.value = []
   try {
     // 1. 翻译章节：返回后立即渲染翻译面板
     const items = await translateChapter(sessionId.value, selectedChapter.value)
+    // 后端翻译失败时以 en="Translation failed" 的占位条目正常返回，需识别为失败
+    if (Array.isArray(items) && items.some((item) => item?.en === 'Translation failed')) {
+      translateItems.value = []
+      ElMessage.error('翻译失败，请点击"翻译"重试')
+      return
+    }
     translateItems.value = items || []
   } catch (error) {
     ElMessage.error('翻译失败: ' + (error.response?.data?.message || error.message))
@@ -861,35 +932,139 @@ function handleDialogClosed() {
   selectedFile.value = null
 }
 
-function handleConfig() {
-  // 打开配置弹窗，每次进入清空输入框，避免残留上一次内容
+async function handleConfig() {
+  // 打开配置弹窗：清空输入框、重置为只读态，并查询当前配置以决定展示形态
   momoToken.value = ''
+  tokenEditing.value = false
+  aiApiKey.value = ''
+  aiKeyEditing.value = false
   showConfigDialog.value = true
+  await Promise.all([fetchTokenStatus(), fetchAiConfig()])
+}
+
+/**
+ * 查询当前生效的 AI 模型配置（个人优先，apiKey 脱敏回显）
+ */
+async function fetchAiConfig() {
+  try {
+    const data = await getAiConfig()
+    aiConfig.value = data || null
+    aiModel.value = data?.model || ''
+  } catch (error) {
+    // 查询失败时按未加载处理，展示为可输入态
+    aiConfig.value = null
+  }
+}
+
+/**
+ * 切换到 API Key 编辑态，重新输入
+ */
+function handleResetAiKey() {
+  aiKeyEditing.value = true
+  aiApiKey.value = ''
+}
+
+/**
+ * 删除个人配置，回落到全局默认
+ */
+async function handleDeleteAiConfig() {
+  savingAiConfig.value = true
+  try {
+    const data = await deleteAiConfig()
+    ElMessage.success(data?.message || '已恢复全局默认配置')
+    aiKeyEditing.value = false
+    aiApiKey.value = ''
+    await fetchAiConfig()
+  } catch (error) {
+    ElMessage.error('恢复默认失败: ' + (error.response?.data?.message || error.message))
+  } finally {
+    savingAiConfig.value = false
+  }
+}
+
+function handleResetToken() {
+  // 已配置状态下切换到编辑态，重新输入
+  tokenEditing.value = true
+  momoToken.value = ''
 }
 
 function handleConfigCancel() {
+  if (tokenConfigured.value && tokenEditing.value) {
+    // 已配置时，取消编辑退回只读状态，不关闭弹窗
+    tokenEditing.value = false
+    momoToken.value = ''
+    return
+  }
+  if (aiConfig.value && aiKeyEditing.value) {
+    // API Key 取消编辑，退回只读状态
+    aiKeyEditing.value = false
+    aiApiKey.value = ''
+    return
+  }
   showConfigDialog.value = false
 }
 
 async function handleConfigConfirm() {
+  // ----- 墨墨 Token -----
   const token = momoToken.value.trim()
-  if (!token) {
-    ElMessage.warning('请输入墨墨 API Token')
+  const tokenActive = !tokenConfigured.value || tokenEditing.value
+  const tokenChanged = tokenActive && token !== ''
+
+  // ----- 模型配置 -----
+  const apiKey = aiApiKey.value.trim()
+  const model = aiModel.value.trim()
+  const modelChanged = aiConfig.value ? model !== (aiConfig.value.model || '') : model !== ''
+  const aiChanged = apiKey !== '' || modelChanged
+
+  if (!tokenChanged && !aiChanged) {
+    if (tokenActive && !tokenConfigured.value) {
+      ElMessage.warning('请输入墨墨 API Token')
+      return
+    }
+    ElMessage.info('配置未修改')
+    showConfigDialog.value = false
     return
   }
 
-  savingToken.value = true
-  try {
-    // 后端会先探活校验 Token，无效则返回错误、不会保存
-    const data = await setMaiMemoToken(token)
-    ElMessage.success(data?.message || 'Token 设置成功')
-    momoTokenSet.value = true
-    showConfigDialog.value = false
-  } catch (error) {
-    ElMessage.error('Token 设置失败: ' + (error.response?.data?.message || error.message))
-  } finally {
-    savingToken.value = false
+  // 保存墨墨 Token（后端会先探活校验，无效则返回错误、不会保存）
+  if (tokenChanged) {
+    savingToken.value = true
+    try {
+      const data = await setMaiMemoToken(token)
+      ElMessage.success(data?.message || 'Token 设置成功')
+      momoTokenSet.value = true
+      tokenEditing.value = false
+      momoToken.value = ''
+    } catch (error) {
+      ElMessage.error('Token 设置失败: ' + (error.response?.data?.message || error.message))
+      return
+    } finally {
+      savingToken.value = false
+    }
   }
+
+  // 保存模型配置：apiKey 未输入新值时传空字符串（后端视为保持不变），model 始终传当前值
+  if (aiChanged) {
+    savingAiConfig.value = true
+    try {
+      const payload = {
+        apiKey: apiKey || '',
+        model: model
+      }
+      const data = await saveAiConfig(payload)
+      ElMessage.success(data?.message || '模型配置已保存')
+      aiKeyEditing.value = false
+      aiApiKey.value = ''
+      await fetchAiConfig()
+    } catch (error) {
+      ElMessage.error('模型配置保存失败: ' + (error.response?.data?.message || error.message))
+      return
+    } finally {
+      savingAiConfig.value = false
+    }
+  }
+
+  showConfigDialog.value = false
 }
 
 /**
@@ -1270,9 +1445,14 @@ onMounted(() => {
   user-select: none;
 }
 
-.step-item:hover {
+.step-item:not(.is-disabled):hover {
   background: #ececf1;
   border-color: #c7c7cc;
+}
+
+.step-item.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .step-item.is-done {
@@ -1734,10 +1914,55 @@ onMounted(() => {
   padding: 8px 0 4px;
 }
 
+.config-section-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #343541;
+}
+
+.config-divider {
+  height: 1px;
+  margin: 4px 0;
+  background: #e5e5e5;
+}
+
+.config-reset-default {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .config-field-label {
   font-size: 13px;
   font-weight: 500;
   color: #343541;
+}
+
+/* 已配置只读态：状态值 + 重新设置 */
+.config-status-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid #e5e5e5;
+  border-radius: 6px;
+  background: #f7f7f8;
+}
+
+.config-status-value {
+  font-size: 14px;
+  color: #8e8e93;
+  letter-spacing: 1px;
+  flex: 1;
+}
+
+.config-reset-btn {
+  padding: 0;
+  font-size: 13px;
+}
+
+.config-reset-btn.el-button.is-link {
+  color: #10a37f;
 }
 
 .config-hint {

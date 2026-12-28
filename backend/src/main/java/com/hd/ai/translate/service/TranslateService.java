@@ -36,8 +36,8 @@ public class TranslateService {
         try {
             List<TranslateItem> results = translateWithFallback(paragraphs);
 
-            // 保存到会话
-            sessionService.addTranslateItems(sessionId, results);
+            // 保存到会话（全量替换，避免重试累积重复译文）
+            sessionService.replaceTranslateItems(sessionId, results);
             sessionService.updateCurrentChapter(sessionId, request.getChapterTitle());
 
             return results;
