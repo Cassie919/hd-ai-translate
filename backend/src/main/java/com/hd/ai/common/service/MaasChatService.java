@@ -53,7 +53,27 @@ public class MaasChatService {
      * 发送一条 user 消息，并把模型输出解析为指定类型（自动去掉 ```json ... ``` 代码块包裹）。
      */
     public <T> T call(String userId, String message, ParameterizedTypeReference<T> typeRef) {
-        String content = call(userId, message);
+        return parseJson(call(userId, message), typeRef);
+    }
+
+    /**
+     * 发送包含文本与媒体（图片 / PDF）的多模态 user 消息，返回模型输出的纯文本。
+     */
+    public String call(String userId, List<Map<String, Object>> contentParts) {
+        DynamicAiModelService.ResolvedConfig resolved = dynamicAiModelService.resolveConfig(userId);
+        String responseBody = callRaw(resolved.apiKey(), resolved.model(),
+                List.of(userMessage(contentParts)), null);
+        return extractText(responseBody);
+    }
+
+    /**
+     * 发送多模态 user 消息，并把模型输出解析为指定类型。
+     */
+    public <T> T call(String userId, List<Map<String, Object>> contentParts, ParameterizedTypeReference<T> typeRef) {
+        return parseJson(call(userId, contentParts), typeRef);
+    }
+
+    private <T> T parseJson(String content, ParameterizedTypeReference<T> typeRef) {
         try {
             JavaType javaType = OBJECT_MAPPER.getTypeFactory().constructType(typeRef.getType());
             return OBJECT_MAPPER.readValue(stripCodeFence(content), javaType);
@@ -67,7 +87,28 @@ public class MaasChatService {
      * 构造一条 Maas 多模态格式的 user 消息。
      */
     public static Map<String, Object> userMessage(String text) {
-        return Map.of("role", "user", "content", List.of(Map.of("text", text == null ? "" : text)));
+        return userMessage(List.of(textPart(text)));
+    }
+
+    /**
+     * 构造一条 Maas 多模态格式的 user 消息（内容由多个 part 组成）。
+     */
+    public static Map<String, Object> userMessage(List<Map<String, Object>> contentParts) {
+        return Map.of("role", "user", "content", contentParts);
+    }
+
+    public static Map<String, Object> textPart(String text) {
+        return Map.of("text", text == null ? "" : text);
+    }
+
+    /** 图片 part：data URI，形如 data:image/png;base64,... */
+    public static Map<String, Object> imagePart(String imageDataUri) {
+        return Map.of("image", imageDataUri);
+    }
+
+    /** PDF 文件 part：data URI，形如 data:application/pdf;base64,... */
+    public static Map<String, Object> pdfFilePart(String pdfDataUri) {
+        return Map.of("type", "file", "file_data", pdfDataUri);
     }
 
     /**
@@ -85,18 +126,78 @@ public class MaasChatService {
         if (tools != null && !tools.isEmpty()) {
             body.put("tools", tools);
         }
-        return REST_CLIENT.post()
-                .uri(ENDPOINT)
-                .header("Authorization", "Bearer " + apiKey)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(body)
-                .exchange((req, res) -> {
-                    String respBody = new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8);
-                    if (!res.getStatusCode().is2xxSuccessful()) {
-                        throw new RuntimeException("Maas HTTP " + res.getStatusCode().value() + ": " + respBody);
+        long start = System.currentTimeMillis();
+        log.info("Maas 请求开始, model={}, messages={}, tools={}, content={}",
+                model, messages == null ? 0 : messages.size(), tools == null ? 0 : tools.size(),
+                summarizeMessages(messages));
+        try {
+            return REST_CLIENT.post()
+                    .uri(ENDPOINT)
+                    .header("Authorization", "Bearer " + apiKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .exchange((req, res) -> {
+                        String respBody = new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8);
+                        log.info("Maas 响应结束, model={}, status={}, elapsedMs={}, response={}",
+                                model, res.getStatusCode().value(), System.currentTimeMillis() - start,
+                                truncate(respBody, 500));
+                        if (!res.getStatusCode().is2xxSuccessful()) {
+                            throw new RuntimeException("Maas HTTP " + res.getStatusCode().value() + ": " + respBody);
+                        }
+                        return respBody;
+                    });
+        } catch (Exception e) {
+            log.error("Maas 请求异常, model={}, elapsedMs={}, error={}",
+                    model, System.currentTimeMillis() - start, e.getMessage());
+            throw e;
+        }
+    }
+
+    /** 生成消息摘要：文本截断、媒体仅标记，避免打印 base64 与过长 prompt，且不打印 apiKey。 */
+    private static String summarizeMessages(List<Map<String, Object>> messages) {
+        if (messages == null || messages.isEmpty()) {
+            return "[]";
+        }
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < messages.size(); i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            Map<String, Object> msg = messages.get(i);
+            sb.append("{role=").append(msg.get("role"));
+            Object content = msg.get("content");
+            if (content instanceof List<?> parts) {
+                StringBuilder text = new StringBuilder();
+                boolean hasMedia = false;
+                for (Object part : parts) {
+                    if (part instanceof Map<?, ?> p) {
+                        if (p.containsKey("text")) {
+                            text.append(p.get("text"));
+                        } else if (p.containsKey("image") || p.containsKey("file_data")) {
+                            hasMedia = true;
+                        }
+                    } else if (part instanceof String s) {
+                        text.append(s);
                     }
-                    return respBody;
-                });
+                }
+                sb.append(", text=\"").append(truncate(text.toString(), 200)).append("\"");
+                if (hasMedia) {
+                    sb.append(", media=true");
+                }
+            } else if (content != null) {
+                sb.append(", text=\"").append(truncate(content.toString(), 200)).append("\"");
+            }
+            sb.append("}");
+        }
+        return sb.append("]").toString();
+    }
+
+    private static String truncate(String text, int maxLength) {
+        if (text == null) {
+            return "";
+        }
+        String trimmed = text.trim();
+        return trimmed.length() <= maxLength ? trimmed : trimmed.substring(0, maxLength) + "...";
     }
 
     /**

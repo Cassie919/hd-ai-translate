@@ -18,32 +18,16 @@
         <el-splitter-panel :size="260" :min="200">
           <aside class="sidebar">
             <div class="sidebar-actions">
-              <el-button class="new-task-btn" @click="openUploadDialog">
+              <el-button class="new-task-btn" @click="openMaterialDialog">
                 <span class="btn-icon">+</span>
-                选择文档
+                选择材料
               </el-button>
             </div>
 
             <div v-if="documentName" class="document-section">
-              <div class="section-title">当前文档</div>
+              <div class="section-title">当前材料</div>
               <div class="document-name" :title="documentName">{{ documentName }}</div>
-            </div>
-
-            <div class="chapter-section">
-              <div class="section-title">章节列表</div>
-              <div v-if="chapters.length === 0" class="chapter-empty">暂无章节</div>
-              <div v-else class="chapter-list">
-                <div
-                  v-for="chapter in chapters"
-                  :key="chapter"
-                  class="chapter-item"
-                  :class="{ 'is-active': chapter === selectedChapter }"
-                  :title="chapter"
-                  @click="selectChapter(chapter)"
-                >
-                  {{ chapter }}
-                </div>
-              </div>
+              <div class="document-preview">{{ materialPreview }}</div>
             </div>
           </aside>
         </el-splitter-panel>
@@ -76,22 +60,27 @@
             <!-- 步骤内容区 -->
             <div class="step-content">
               <div v-show="currentStep === 0" class="step-panel">
-                <div v-if="chapterLoading" class="chapter-loading">
-                  <el-skeleton :rows="8" animated />
+                <div v-if="materialText" class="material-content">
+                  <h2 class="material-content-title">中文原文</h2>
+                  <div class="material-content-body">{{ materialText }}</div>
                 </div>
-                <div v-else-if="chapterContent" class="chapter-content">
-                  <h2 class="chapter-content-title">{{ selectedChapter }}</h2>
-                  <div class="chapter-content-body">{{ chapterContent }}</div>
+                <div v-else-if="materialFileData && isImageFile" class="material-content">
+                  <h2 class="material-content-title">{{ documentName }}</h2>
+                  <img class="material-image" :src="materialFileData" :alt="documentName" />
+                </div>
+                <div v-else-if="materialFileData" class="material-content">
+                  <h2 class="material-content-title">{{ documentName }}</h2>
+                  <div class="material-content-body">PDF 文档已就绪，点击「翻译」开始识别并翻译</div>
                 </div>
                 <div v-else class="panel-placeholder">
                   <div class="placeholder-icon">📄</div>
-                  <h2>文档</h2>
-                  <p>请从左侧章节列表选择章节，在此展示章节内容</p>
+                  <h2>材料</h2>
+                  <p>请点击「选择材料」，输入中文文本或上传图片 / PDF</p>
                 </div>
               </div>
 
               <div v-show="currentStep === 1" class="step-panel">
-                <div v-if="translating" class="chapter-loading">
+                <div v-if="translating" class="material-loading">
                   <el-skeleton :rows="8" animated />
                 </div>
                 <div v-else-if="translateItems.length > 0" class="result-card">
@@ -113,16 +102,13 @@
                 <div v-else class="panel-placeholder">
                   <div class="placeholder-icon">🌐</div>
                   <h2>翻译</h2>
-                  <p>请先选择章节，点击"翻译"后在此展示翻译结果</p>
+                  <p>请先选择材料，点击"翻译"后在此展示翻译结果</p>
                 </div>
               </div>
 
               <div v-show="currentStep === 2" class="step-panel">
-                <div v-if="chunking" class="chapter-loading">
-                  <el-skeleton :rows="8" animated />
-                </div>
-                <div v-else-if="phraseChunkItems.length > 0" class="result-card">
-                  <div v-for="item in phraseChunkItems" :key="item.index" class="result-item">
+                <div v-if="translateItems.length > 0" class="result-card">
+                  <div v-for="item in translateItems" :key="item.index" class="result-item">
                     <div class="result-en">
                       <template v-if="item.chunks && item.chunks.length > 0">
                         <template v-for="(chunk, ci) in item.chunks" :key="ci">
@@ -182,37 +168,32 @@
                     </span>
                   </div>
 
-                  <!-- 例句与例句译文 -->
+                  <!-- 例句与例句译文（取单词所在的原始译文句子） -->
                   <div class="word-examples">
                     <div class="examples-section-title">例句与译文</div>
-                    <div v-if="examplesLoading" class="examples-loading">
-                      <el-skeleton :rows="3" animated />
-                    </div>
-                    <template v-else>
-                      <div v-if="wordExamples.length > 0" class="example-list">
-                        <div
-                          v-for="example in wordExamples"
-                          :key="example.word"
-                          class="example-item"
-                        >
-                          <div class="example-word">{{ example.word }}</div>
-                          <div class="example-sentence">
-                            <template v-for="(token, ti) in tokenize(example.sentence)" :key="ti">
-                              <span
-                                v-if="token.type === 'word' && token.value.toLowerCase() === example.word.toLowerCase()"
-                                class="hit"
-                              >{{ token.value }}</span>
-                              <template v-else>{{ token.value }}</template>
-                            </template>
-                          </div>
-                          <div class="example-translation">{{ example.translation }}</div>
+                    <div v-if="wordExamples.length > 0" class="example-list">
+                      <div
+                        v-for="example in wordExamples"
+                        :key="example.word"
+                        class="example-item"
+                      >
+                        <div class="example-word">{{ example.word }}</div>
+                        <div class="example-sentence">
+                          <template v-for="(token, ti) in tokenize(example.sentence)" :key="ti">
+                            <span
+                              v-if="token.type === 'word' && token.value.toLowerCase() === example.word.toLowerCase()"
+                              class="hit"
+                            >{{ token.value }}</span>
+                            <template v-else>{{ token.value }}</template>
+                          </template>
                         </div>
+                        <div class="example-translation">{{ example.translation }}</div>
                       </div>
-                      <div v-else class="examples-empty">暂未匹配到例句</div>
-                      <div v-if="wordExamplesNotFound.length > 0" class="examples-notfound">
-                        未在译文中找到例句：{{ wordExamplesNotFound.join('、') }}
-                      </div>
-                    </template>
+                    </div>
+                    <div v-else class="examples-empty">暂未匹配到例句</div>
+                    <div v-if="wordExamplesNotFound.length > 0" class="examples-notfound">
+                      未在译文中找到例句：{{ wordExamplesNotFound.join('、') }}
+                    </div>
                   </div>
                 </div>
                 <div v-else class="panel-placeholder">
@@ -292,32 +273,45 @@
       </el-splitter>
     </div>
 
-    <!-- 上传中文文档弹窗 -->
+    <!-- 选择材料弹窗：粘贴中文文本或上传图片 / PDF -->
     <el-dialog
       v-model="showUploadDialog"
-      title="上传中文文档"
-      width="440px"
+      title="选择材料"
+      width="520px"
       :close-on-click-modal="false"
       @closed="handleDialogClosed"
     >
       <div class="upload-dialog-body">
-        <p class="upload-hint">支持 txt</p>
+        <el-radio-group v-model="materialMode" class="material-mode-group">
+          <el-radio-button value="text">输入文本</el-radio-button>
+          <el-radio-button value="file">上传图片 / PDF</el-radio-button>
+        </el-radio-group>
 
-        <el-upload
-          class="upload-area"
-          :auto-upload="false"
-          :show-file-list="false"
-          accept=".txt"
-          :on-change="handleFileChange"
-        >
-          <el-button class="upload-select-btn">选择文件</el-button>
-        </el-upload>
-
-        <div v-if="selectedFile" class="selected-file">
-          <span class="selected-file-icon">📄</span>
-          <span class="selected-file-name" :title="selectedFile.name">{{ selectedFile.name }}</span>
-        </div>
-        <div v-else class="selected-file-empty">尚未选择文件</div>
+        <template v-if="materialMode === 'text'">
+          <el-input
+            v-model="inputMaterialText"
+            type="textarea"
+            :rows="8"
+            placeholder="在此粘贴待翻译的中文内容..."
+            class="material-dialog-textarea"
+          />
+        </template>
+        <template v-else>
+          <el-upload
+            class="upload-area"
+            :auto-upload="false"
+            :show-file-list="false"
+            accept=".pdf,image/*"
+            :on-change="handleFileChange"
+          >
+            <el-button class="upload-select-btn">选择文件</el-button>
+          </el-upload>
+          <div v-if="selectedFile" class="selected-file">
+            <span class="selected-file-icon">📄</span>
+            <span class="selected-file-name" :title="selectedFile.name">{{ selectedFile.name }}</span>
+          </div>
+          <div v-else class="selected-file-empty">尚未选择文件</div>
+        </template>
       </div>
 
       <template #footer>
@@ -409,32 +403,33 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import axios from 'axios'
-import sessionManager from '@/utils/session'
-import { getChapterContent, translateChapter, phraseChunk, getWordExamples, lemmatizeWords, addMaiMemoWords, pushMaiMemo, setMaiMemoToken, getMaiMemoTokenStatus, getAiConfig, saveAiConfig, deleteAiConfig } from '@/utils/api'
+import { translateText, translateFile, lemmatizeWords, addMaiMemoWords, pushMaiMemo, setMaiMemoToken, getMaiMemoTokenStatus, getAiConfig, saveAiConfig, deleteAiConfig } from '@/utils/api'
 
 // 步骤定义
-const steps = ['文档', '翻译', '意群', '单词', '墨墨']
+const steps = ['材料', '翻译', '意群', '单词', '墨墨']
 const currentStep = ref(0)
 
-// 章节列表（由后端上传接口解析返回）
-const chapters = ref([])
-const selectedChapter = ref('')
-// 当前选中章节的正文内容与加载状态
-const chapterContent = ref('')
-const chapterLoading = ref(false)
+// 当前材料：中文文本或图片/PDF 的 data URI
+const materialText = ref('')
+const materialFileData = ref('')
+const documentName = ref('')
+const isImageFile = computed(() => !!materialFileData.value && !materialFileData.value.startsWith('data:application/pdf'))
+const materialPreview = computed(() => {
+  if (materialText.value) {
+    const t = materialText.value.trim()
+    return t.length > 80 ? t.slice(0, 80) + '…' : t
+  }
+  return materialFileData.value ? '图片 / PDF 文件' : ''
+})
 
-// 翻译与意群划分（两个独立的异步流程，各自维护加载态与结果）
+// 翻译结果（含意群 chunks，由翻译接口一并返回）
 const translating = ref(false)
 const translateItems = ref([])
-const chunking = ref(false)
-const phraseChunkItems = ref([])
 
-// 当前文档与会话
-const documentName = ref('')
-const sessionId = ref('')
-
-// 上传文档弹窗
+// 选择材料弹窗
 const showUploadDialog = ref(false)
+const materialMode = ref('text')
+const inputMaterialText = ref('')
 const selectedFile = ref(null)
 const uploading = ref(false)
 
@@ -445,11 +440,7 @@ const markedWords = ref(new Set())
 const lemmaMap = ref(new Map())
 const lemmatizing = ref(false)
 
-// 已标记生词的例句与译文（由后端从会话逐句译文中匹配）
-const wordExamples = ref([])
-// 译文中未匹配到例句的单词
-const wordExamplesNotFound = ref([])
-const examplesLoading = ref(false)
+// 已标记生词的例句与译文（由下方 computed 从 translateItems 同步计算）
 
 // ---------- 墨墨推送 ----------
 // 两个推送动作各自的加载态（互斥）
@@ -536,6 +527,29 @@ function toggleWord(word) {
 // 已标记生词（按字母排序，供"单词"步骤展示）
 const sortedMarkedWords = computed(() => [...markedWords.value].sort())
 
+// 例句即单词所在的原始译文句子：按单词边界在 translateItems 的 en 中匹配，
+// 命中则该条 en 作 sentence、cn 作 translation；未命中进 notFound。
+const exampleResult = computed(() => {
+  const matched = []
+  const notFound = []
+  for (const word of sortedMarkedWords.value) {
+    const regex = new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+    const hit = translateItems.value.find((item) => regex.test(item.en || ''))
+    if (hit) {
+      matched.push({
+        word,
+        sentence: (hit.en || '').trim(),
+        translation: (hit.cn || '').trim()
+      })
+    } else {
+      notFound.push(word)
+    }
+  }
+  return { matched, notFound }
+})
+const wordExamples = computed(() => exampleResult.value.matched)
+const wordExamplesNotFound = computed(() => exampleResult.value.notFound)
+
 // 用于"单词"步骤展示与墨墨推送：优先用原型，缺失时回退原词
 const displayMarkedWords = computed(() =>
   sortedMarkedWords.value.map((w) => lemmaMap.value.get(w) || w)
@@ -560,35 +574,8 @@ const originByLemma = computed(() => {
 function clearMarkedWords() {
   markedWords.value.clear()
   lemmaMap.value.clear()
-  wordExamples.value = []
-  wordExamplesNotFound.value = []
   momoResult.value = null
   saveWorkflowState()
-}
-
-/**
- * 获取已标记生词的例句与译文（调用后端接口）
- */
-async function fetchWordExamples() {
-  const words = sortedMarkedWords.value
-  if (words.length === 0 || !sessionId.value) {
-    wordExamples.value = []
-    wordExamplesNotFound.value = []
-    return
-  }
-
-  examplesLoading.value = true
-  try {
-    const data = await getWordExamples(sessionId.value, words)
-    wordExamples.value = Array.isArray(data?.matched) ? data.matched : []
-    wordExamplesNotFound.value = Array.isArray(data?.notFound) ? data.notFound : []
-  } catch (error) {
-    wordExamples.value = []
-    wordExamplesNotFound.value = []
-    ElMessage.error('获取单词例句失败: ' + (error.response?.data?.message || error.message))
-  } finally {
-    examplesLoading.value = false
-  }
 }
 
 /**
@@ -763,49 +750,13 @@ async function pushWordsAndExamples() {
   }
 }
 
-async function selectChapter(chapter) {
-  // 重复点击已选中的章节不重新请求
-  if (chapter === selectedChapter.value) {
-    return
-  }
-  selectedChapter.value = chapter
-  chapterContent.value = ''
-  // 切换章节后清空上一章节的翻译与意群结果
-  translateItems.value = []
-  phraseChunkItems.value = []
-
-  if (!sessionId.value) {
-    ElMessage.warning('会话已失效，请重新上传文档')
-    return
-  }
-
-  chapterLoading.value = true
-  try {
-    const data = await getChapterContent(sessionId.value, chapter)
-    // 防止快速切换章节时旧请求覆盖新结果
-    if (selectedChapter.value !== chapter) {
-      return
-    }
-    chapterContent.value = data?.content || ''
-  } catch (error) {
-    if (selectedChapter.value === chapter) {
-      chapterContent.value = ''
-    }
-    ElMessage.error('获取章节内容失败: ' + (error.response?.data?.message || error.message))
-  } finally {
-    if (selectedChapter.value === chapter) {
-      chapterLoading.value = false
-    }
-  }
-}
-
 function selectStep(index) {
   // 正在翻译时，"翻译"步骤不可点击
   if (index === 1 && translating.value) {
     return
   }
   currentStep.value = index
-  // 点击"翻译"步骤时，先翻译章节，再对翻译结果做意群划分
+  // 点击"翻译"步骤时触发翻译
   if (index === 1) {
     runTranslate()
   }
@@ -815,113 +766,79 @@ async function runTranslate() {
   if (translating.value) {
     return
   }
-  if (!selectedChapter.value) {
-    ElMessage.warning('请先选择章节')
-    return
-  }
-  if (!sessionId.value) {
-    ElMessage.warning('会话已失效，请重新上传文档')
+  if (!materialText.value && !materialFileData.value) {
+    ElMessage.warning('请先选择材料')
     return
   }
   translating.value = true
-  // 重新翻译：清空旧译文与旧意群，避免失败时残留上次结果、成功后意群不重算
   translateItems.value = []
-  phraseChunkItems.value = []
   try {
-    // 1. 翻译章节：返回后立即渲染翻译面板
-    const items = await translateChapter(sessionId.value, selectedChapter.value)
-    // 后端翻译失败时以 en="Translation failed" 的占位条目正常返回，需识别为失败
-    if (Array.isArray(items) && items.some((item) => item?.en === 'Translation failed')) {
-      translateItems.value = []
-      ElMessage.error('翻译失败，请点击"翻译"重试')
-      return
-    }
-    translateItems.value = items || []
+    const items = materialFileData.value
+      ? await translateFile(materialFileData.value)
+      : await translateText(materialText.value)
+    translateItems.value = Array.isArray(items) ? items : []
+    ElMessage.success('翻译完成')
   } catch (error) {
     ElMessage.error('翻译失败: ' + (error.response?.data?.message || error.message))
-    return
   } finally {
     translating.value = false
   }
-
-  // 2. 翻译完成后，独立异步发起意群划分
-  runPhraseChunk()
 }
 
-async function runPhraseChunk() {
-  if (chunking.value) {
-    return
-  }
-  // 意群划分依赖翻译结果，且结果已存在时不重复请求
-  if (translateItems.value.length === 0 || phraseChunkItems.value.length > 0) {
-    return
-  }
-
-  chunking.value = true
-  try {
-    // items 字段与翻译结果结构一致，可直接复用
-    const result = await phraseChunk(translateItems.value)
-    phraseChunkItems.value = result?.items || []
-  } catch (error) {
-    ElMessage.error('意群划分失败: ' + (error.response?.data?.message || error.message))
-  } finally {
-    chunking.value = false
-  }
-}
-
-function openUploadDialog() {
+function openMaterialDialog() {
   selectedFile.value = null
+  inputMaterialText.value = materialText.value
+  materialMode.value = materialText.value ? 'text' : 'file'
   showUploadDialog.value = true
 }
 
 function handleFileChange(file) {
-  // el-upload 的 file 对象，真实文件在 raw 中
   selectedFile.value = file.raw || file
 }
 
+function readFileAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(new Error('文件读取失败'))
+    reader.readAsDataURL(file)
+  })
+}
+
 async function handleUploadConfirm() {
-  if (!selectedFile.value) {
-    ElMessage.warning('请先选择文件')
-    return
+  if (materialMode.value === 'text') {
+    if (!inputMaterialText.value.trim()) {
+      ElMessage.warning('请输入中文文本')
+      return
+    }
+    materialText.value = inputMaterialText.value.trim()
+    materialFileData.value = ''
+    documentName.value = '粘贴的中文文本'
+  } else {
+    if (!selectedFile.value) {
+      ElMessage.warning('请先选择文件')
+      return
+    }
+    uploading.value = true
+    try {
+      const dataUrl = await readFileAsDataURL(selectedFile.value)
+      materialFileData.value = dataUrl
+      materialText.value = ''
+      documentName.value = selectedFile.value.name
+    } catch (error) {
+      ElMessage.error('文件读取失败: ' + (error.message || error))
+      return
+    } finally {
+      uploading.value = false
+    }
   }
 
-  const fileName = selectedFile.value.name
-  const formData = new FormData()
-  formData.append('file', selectedFile.value)
+  // 更换材料后清空上一次的翻译与生词结果
+  translateItems.value = []
+  lemmaMap.value.clear()
 
-  uploading.value = true
-  try {
-    const response = await axios.post('/api/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    })
-
-    // 后端解析后返回 sessionId 与章节列表
-    sessionId.value = response.data.sessionId
-    chapters.value = response.data.chapters || []
-    // 上传成功后清空已选章节及其内容
-    selectedChapter.value = ''
-    chapterContent.value = ''
-    chapterLoading.value = false
-    translateItems.value = []
-    phraseChunkItems.value = []
-    wordExamples.value = []
-    wordExamplesNotFound.value = []
-    lemmaMap.value.clear()
-    documentName.value = response.data.fileName || fileName
-
-    sessionManager.setSessionId(sessionId.value)
-    sessionManager.saveSessionMeta({
-      chapters: chapters.value,
-      lastUploadTime: Date.now()
-    })
-
-    showUploadDialog.value = false
-    ElMessage.success('文件解析成功')
-  } catch (error) {
-    ElMessage.error('文件上传失败: ' + (error.response?.data?.message || error.message))
-  } finally {
-    uploading.value = false
-  }
+  showUploadDialog.value = false
+  ElMessage.success('材料已就绪')
 }
 
 function handleUploadCancel() {
@@ -1099,17 +1016,14 @@ const CACHE_KEY = 'translate_workflow_state'
 
 /**
  * 保存工作流状态到会话缓存（同一标签页内刷新可恢复，关闭标签页后清空）
+ * 图片 / PDF 的 data URI 较大，不持久化，刷新后需重新选择文件
  */
 function saveWorkflowState() {
   try {
     sessionStorage.setItem(CACHE_KEY, JSON.stringify({
-      sessionId: sessionId.value,
       documentName: documentName.value,
-      chapters: chapters.value,
-      selectedChapter: selectedChapter.value,
-      chapterContent: chapterContent.value,
+      materialText: materialText.value,
       translateItems: translateItems.value,
-      phraseChunkItems: phraseChunkItems.value,
       currentStep: currentStep.value,
       timestamp: Date.now()
     }))
@@ -1128,16 +1042,9 @@ function loadWorkflowState() {
       return
     }
     const state = JSON.parse(cached)
-    // 会话不匹配则丢弃缓存，避免串会话
-    if (!state.sessionId || state.sessionId !== sessionId.value) {
-      return
-    }
     documentName.value = state.documentName || ''
-    chapters.value = state.chapters || []
-    selectedChapter.value = state.selectedChapter || ''
-    chapterContent.value = state.chapterContent || ''
+    materialText.value = state.materialText || ''
     translateItems.value = state.translateItems || []
-    phraseChunkItems.value = state.phraseChunkItems || []
     currentStep.value = state.currentStep || 0
     // 标记的生词不持久化，刷新后清空
   } catch (error) {
@@ -1145,37 +1052,17 @@ function loadWorkflowState() {
   }
 }
 
-/**
- * 校验后端会话是否仍然有效
- */
-async function checkSessionValidity() {
-  if (!sessionId.value) {
-    return
-  }
-  try {
-    const response = await axios.get(`/api/session/${sessionId.value}`)
-    if (!response.data?.exists) {
-      ElMessage.warning('会话已失效，建议重新上传文档')
-    }
-  } catch (error) {
-    console.error('检查会话状态失败:', error)
-  }
-}
-
 // 状态变化时自动持久化
 watch(
-  [documentName, chapters, selectedChapter, chapterContent, translateItems, phraseChunkItems, currentStep],
+  [documentName, materialText, translateItems, currentStep],
   saveWorkflowState,
   { deep: true }
 )
 
-// 进入"单词"/"墨墨"步骤或标记变化时，重新拉取例句与译文
+// 进入"单词"/"墨墨"步骤或标记变化时，补做原型还原与 Token 状态检查
 watch(
   () => [currentStep.value, sortedMarkedWords.value.join('|')],
   () => {
-    if (currentStep.value === 3 || currentStep.value === 4) {
-      fetchWordExamples()
-    }
     // 进入"单词"步骤时，确保已标记词已尝试还原为原型
     if (currentStep.value === 3) {
       ensureLemmas()
@@ -1189,17 +1076,7 @@ watch(
 )
 
 onMounted(() => {
-  // 先恢复会话 ID，再据此恢复工作流状态
-  const savedSessionId = sessionManager.loadSessionId()
-  if (savedSessionId) {
-    sessionId.value = savedSessionId
-  }
   loadWorkflowState()
-  checkSessionValidity()
-  // 刷新后若停留在"单词"/"墨墨"步骤，恢复例句展示
-  if (currentStep.value === 3 || currentStep.value === 4) {
-    fetchWordExamples()
-  }
   // 刷新后若停留在"单词"/"墨墨"步骤，补一次原型还原（缓存可能为空）
   if (currentStep.value === 3 || currentStep.value === 4) {
     ensureLemmas()
@@ -1327,14 +1204,6 @@ onMounted(() => {
   margin-right: 6px;
 }
 
-.chapter-section {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 16px;
-}
-
 .section-title {
   font-size: 12px;
   color: #6b6b6f;
@@ -1344,7 +1213,7 @@ onMounted(() => {
   flex-shrink: 0;
 }
 
-/* 当前文档 */
+/* 当前材料 */
 .document-section {
   padding: 16px;
   border-bottom: 1px solid #e5e5e5;
@@ -1364,53 +1233,31 @@ onMounted(() => {
   text-overflow: ellipsis;
 }
 
-.chapter-empty {
-  font-size: 13px;
+.document-preview {
+  margin-top: 8px;
+  font-size: 12px;
   color: #8e8e93;
-  padding: 8px 4px;
+  line-height: 1.6;
+  word-break: break-word;
 }
 
-.chapter-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.chapter-list::-webkit-scrollbar {
-  width: 6px;
-}
-
-.chapter-list::-webkit-scrollbar-thumb {
-  background: #c7c7cc;
-  border-radius: 3px;
-}
-
-.chapter-item {
-  padding: 10px 12px;
-  font-size: 14px;
-  color: #343541;
+.material-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
   border-radius: 8px;
-  cursor: pointer;
-  border: 1px solid transparent;
-  transition: all 0.15s;
-  line-height: 1.5;
-  word-break: break-all;
-  white-space: normal;
+  border: 1px solid #e5e5e5;
 }
 
-.chapter-item:hover {
-  background: rgba(16, 163, 127, 0.06);
-  border-color: rgba(16, 163, 127, 0.2);
+.material-mode-group {
+  align-self: flex-start;
 }
 
-.chapter-item.is-active {
-  background: rgba(16, 163, 127, 0.12);
-  border-color: #10a37f;
-  color: #10a37f;
-  font-weight: 500;
+.material-dialog-textarea :deep(.el-textarea__inner) {
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.6;
+  resize: vertical;
 }
 
 /* 主内容区 */
@@ -1499,7 +1346,7 @@ onMounted(() => {
   color: #6b6b6f;
 }
 
-/* 章节内容 / 翻译与意群结果 */
+/* 材料内容 / 翻译与意群结果 */
 .result-card {
   max-width: 880px;
   margin: 0 auto;
@@ -1642,10 +1489,6 @@ onMounted(() => {
   margin-bottom: 16px;
 }
 
-.examples-loading {
-  padding: 4px 0;
-}
-
 .example-item {
   padding-bottom: 16px;
   margin-bottom: 16px;
@@ -1766,9 +1609,9 @@ onMounted(() => {
   word-break: break-word;
 }
 
-/* 章节内容 */
-.chapter-loading,
-.chapter-content {
+/* 材料内容 */
+.material-loading,
+.material-content {
   max-width: 880px;
   margin: 0 auto;
   background: #ffffff;
@@ -1777,11 +1620,11 @@ onMounted(() => {
   padding: 28px 32px;
 }
 
-.chapter-loading {
+.material-loading {
   min-height: 200px;
 }
 
-.chapter-content-title {
+.material-content-title {
   font-size: 20px;
   font-weight: 600;
   color: #343541;
@@ -1790,7 +1633,7 @@ onMounted(() => {
   border-bottom: 1px solid #e5e5e5;
 }
 
-.chapter-content-body {
+.material-content-body {
   font-size: 15px;
   line-height: 1.9;
   color: #343541;

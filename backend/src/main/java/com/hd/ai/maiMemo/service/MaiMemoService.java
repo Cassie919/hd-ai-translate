@@ -7,8 +7,6 @@ import com.hd.ai.maiMemo.config.MaiMemoConfig;
 import com.hd.ai.maiMemo.entity.UserMomoConfig;
 import com.hd.ai.maiMemo.repository.UserMomoConfigRepository;
 import com.hd.ai.maiMemo.repository.UserRepository;
-import com.hd.ai.translate.dto.TranslateItem;
-import com.hd.ai.translate.service.SessionService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -19,7 +17,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -31,7 +28,6 @@ public class MaiMemoService {
     private final UserMomoConfigRepository momoConfigRepository;
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
-    private final SessionService sessionService;
 
     private static final String TITLE = "Novel Translate";
     private static final String BRIEF = "小说翻译 录入词汇";
@@ -40,7 +36,7 @@ public class MaiMemoService {
 
     public MaiMemoService(MaiMemoConfig config, UserRepository userRepository,
                           UserMomoConfigRepository momoConfigRepository, ObjectMapper objectMapper,
-                          RestClient.Builder restClientBuilder, SessionService sessionService) {
+                          RestClient.Builder restClientBuilder) {
         this.config = config;
         this.userRepository = userRepository;
         this.momoConfigRepository = momoConfigRepository;
@@ -48,7 +44,6 @@ public class MaiMemoService {
         this.restClient = restClientBuilder
                 .baseUrl(config.getBaseUrl())
                 .build();
-        this.sessionService = sessionService;
     }
 
     // ============================================================
@@ -465,115 +460,6 @@ public class MaiMemoService {
         ));
         result.put("sentenceResults", sentenceResults);
         return result;
-    }
-
-    // ============================================================
-    // 5. 从翻译会话按单词取原文例句+译文，组装后推送墨墨
-    // ============================================================
-
-    /**
-     * 从翻译会话的逐句译文里，为每个目标单词匹配包含它的英文原句作为例句、对应中文作为译文，
-     * 组装成可直接用于 pushToMaiMemo 的 items。未匹配到的单词单独返回。
-     *
-     * @param sessionId 翻译会话ID（Redis 中存有逐句 en/cn）
-     * @param words     目标单词列表（已去重）
-     * @return 包含 matched（可推送项）与 notFound（未匹配到例句/译文的单词）的 Map
-     */
-    public Map<String, Object> buildWordItemsFromSession(String sessionId, List<String> words) {
-        Map<String, Object> result = new HashMap<>();
-        List<Map<String, String>> matched = new ArrayList<>();
-        List<String> notFound = new ArrayList<>();
-
-        if (sessionId == null || sessionId.isBlank()) {
-            notFound.addAll(words);
-            result.put("matched", matched);
-            result.put("notFound", notFound);
-            return result;
-        }
-
-        var sessionData = sessionService.getSessionData(sessionId);
-        List<TranslateItem> items = sessionData != null ? sessionData.getTranslateItems() : null;
-        if (items == null || items.isEmpty()) {
-            notFound.addAll(words);
-            result.put("matched", matched);
-            result.put("notFound", notFound);
-            return result;
-        }
-
-        for (String rawWord : words) {
-            String word = rawWord.trim();
-            if (word.isEmpty()) {
-                continue;
-            }
-            String lower = word.toLowerCase();
-            // 在英文原句里匹配（单词边界，忽略大小写）
-            TranslateItem hit = items.stream()
-                    .filter(it -> it.getEn() != null
-                            && it.getCn() != null
-                            && it.getEn().toLowerCase().matches(".*\\b" + Pattern.quote(lower) + "\\b.*"))
-                    .findFirst()
-                    .orElse(null);
-            if (hit != null) {
-                Map<String, String> item = new HashMap<>();
-                item.put("word", word);
-                item.put("sentence", hit.getEn().trim());
-                item.put("translation", hit.getCn().trim());
-                matched.add(item);
-            } else {
-                notFound.add(word);
-            }
-        }
-
-        log.info("buildWordItemsFromSession: sessionId={}, 匹配={}, 未匹配={}", sessionId, matched.size(), notFound.size());
-        result.put("matched", matched);
-        result.put("notFound", notFound);
-        return result;
-    }
-
-    /**
-     * 按单词名 + 翻译会话，自动取原文例句与译文并推送到墨墨。
-     * 适用于用户指令："给 abandon、ability 添加例句推送墨墨"。
-     */
-    public Map<String, Object> pushSelectedWords(String userId, String sessionId, String wordsText) {
-        List<String> words = parseWords(wordsText);
-        if (words.isEmpty()) {
-            throw new RuntimeException("未解析到任何有效的单词");
-        }
-        Map<String, Object> built = buildWordItemsFromSession(sessionId, words);
-        @SuppressWarnings("unchecked")
-        List<Map<String, String>> matched = (List<Map<String, String>>) built.get("matched");
-        @SuppressWarnings("unchecked")
-        List<String> notFound = (List<String>) built.get("notFound");
-
-        if (matched.isEmpty()) {
-            throw new RuntimeException("在翻译会话中未找到这些单词的原文例句: " + notFound);
-        }
-
-        Map<String, Object> pushResult = pushToMaiMemo(userId, matched);
-
-        Map<String, Object> result = new HashMap<>();
-        result.put("success", true);
-        result.put("pushedWords", matched.stream().map(m -> m.get("word")).collect(Collectors.toList()));
-        result.put("notFoundWords", notFound);
-        result.put("pushDetail", pushResult);
-        return result;
-    }
-
-    /**
-     * 解析逗号/换行分隔的单词文本为去重后的单词列表。
-     */
-    private List<String> parseWords(String wordsText) {
-        List<String> words = new ArrayList<>();
-        if (wordsText == null || wordsText.isBlank()) {
-            return words;
-        }
-        for (String raw : wordsText.split("[,\\n\\r]")) {
-            String w = raw.trim();
-            if (!w.isEmpty() && !words.contains(w)) {
-                words.add(w);
-            }
-        }
-        return words;
     }
 
     // ============================================================

@@ -14,21 +14,11 @@ import java.util.Arrays;
 public class ToolRegistration {
 
     @Bean
-    public ToolCallback[] allTools(PDFGenerationTool pdfGenerationTool,
-                                   WORDGenerationTool wordGenerationTool,
-                                   TranslationTool translationTool,
-                                   PhraseChunkTool phraseChunkTool,
-                                   MaiMemoTool maiMemoTool,
-                                   VocabPredictionTool vocabPredictionTool,
-                                   FileReadTool fileReadTool) {
+    public ToolCallback[] allTools(TranslationTool translationTool,
+                                   MaiMemoTool maiMemoTool) {
         ToolCallback[] callbacks = ToolCallbacks.from(
-                pdfGenerationTool,
-                wordGenerationTool,
                 translationTool,
-                phraseChunkTool,
-                maiMemoTool,
-                vocabPredictionTool,
-                fileReadTool
+                maiMemoTool
         );
         return Arrays.stream(callbacks)
                 .map(LoggingToolCallback::new)
@@ -37,15 +27,10 @@ public class ToolRegistration {
 
     @Bean
     public ToolCallback[] enSkillTools(TranslationTool translationTool,
-                                   PhraseChunkTool phraseChunkTool,
-                                   MaiMemoTool maiMemoTool,
-                                   VocabPredictionTool vocabPredictionTool) {
+                                   MaiMemoTool maiMemoTool) {
         ToolCallback[] callbacks = ToolCallbacks.from(
-
                 translationTool,
-                phraseChunkTool,
-                maiMemoTool,
-                vocabPredictionTool
+                maiMemoTool
         );
         return Arrays.stream(callbacks)
                 .map(LoggingToolCallback::new)

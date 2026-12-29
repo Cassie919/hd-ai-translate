@@ -24,24 +24,24 @@ public class TranslationTool {
     /**
      * 翻译任意文本内容，无需会话（无状态、不落 Redis）。
      */
-    @Tool(description = "Translate arbitrary English/Chinese text content into the other language, paragraph by paragraph. Use this for one-off translation without a session. Input is plain text; output is the translated text.", returnDirect = false)
+    @Tool(description = "Translate arbitrary Chinese text content into English, paragraph by paragraph. Use this for one-off translation without a session. Input is plain text; output is the translated text.", returnDirect = false)
     public String translateText(
-            @ToolParam(description = "Text content to translate") String content) {
+            @ToolParam(description = "Chinese text content to translate") String content) {
         List<TranslateItem> items = translateService.translateText(content);
         if (items == null || items.isEmpty()) {
             return "";
         }
         return items.stream()
-                .map(TranslateItem::getCn)
+                .map(TranslateItem::getEn)
                 .collect(Collectors.joining("\n"));
     }
 
     /**
-     * 翻译任意文本内容，返回英文/中文逐段对照（中文在英文下方），无需会话。
+     * 翻译任意中文文本内容，返回中英文逐段对照（英文译文在中文原文下方），无需会话。
      */
-    @Tool(description = "Translate arbitrary English/Chinese text content into the other language and return a side-by-side paragraph comparison: the original text on top and its translation directly below it. Use this for one-off translation without a session. Input is plain text.", returnDirect = false)
+    @Tool(description = "Translate arbitrary Chinese text content into English and return a side-by-side paragraph comparison: the original Chinese text on top and its English translation directly below it. Use this for one-off translation without a session. Input is plain text.", returnDirect = false)
     public String translateWithComparison(
-            @ToolParam(description = "Text content to translate") String content) {
+            @ToolParam(description = "Chinese text content to translate") String content) {
         List<TranslateItem> items = translateService.translateText(content);
         if (items == null || items.isEmpty()) {
             return "";
@@ -52,9 +52,9 @@ public class TranslationTool {
             if (i > 0) {
                 sb.append("\n\n");
             }
-            sb.append(item.getEn() == null ? "" : item.getEn());
-            sb.append("\n");
             sb.append(item.getCn() == null ? "" : item.getCn());
+            sb.append("\n");
+            sb.append(item.getEn() == null ? "" : item.getEn());
         }
         return sb.toString();
     }

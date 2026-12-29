@@ -97,8 +97,16 @@ public class MaasChatModel implements ChatModel {
             tools = toMaasTools(definitions);
         }
 
+        log.debug("MaasChatModel 调用, model={}, messages={}, tools={}",
+                model, maasMessages.size(), tools.size());
         String responseBody = MaasChatService.callRaw(apiKey, model, maasMessages, tools);
-        return parseResponse(responseBody);
+        ChatResponse response = parseResponse(responseBody);
+        AssistantMessage output = response.getResult().getOutput();
+        log.debug("MaasChatModel 返回, model={}, textLength={}, toolCalls={}",
+                model,
+                output.getText() == null ? 0 : output.getText().length(),
+                output.getToolCalls() == null ? 0 : output.getToolCalls().size());
+        return response;
     }
 
     private List<Map<String, Object>> toMaasMessages(Message message) {

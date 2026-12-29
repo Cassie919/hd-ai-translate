@@ -6,21 +6,6 @@
       <p class="landing-subtitle">选择一个功能开始使用</p>
 
       <div class="entry-cards">
-        <!-- 翻译入口暂时隐藏，需要时恢复以下卡片即可 -->
-        <!-- <router-link to="/translate" class="entry-card">
-          <div class="entry-icon">📖</div>
-          <div class="entry-name">翻译</div>
-          <div class="entry-desc">上传小说文件，按章节进行 AI 翻译</div>
-          <div class="entry-arrow">→</div>
-        </router-link> -->
-
-        <router-link to="/chat" class="entry-card">
-          <div class="entry-icon">💬</div>
-          <div class="entry-name">Chat 对话</div>
-          <div class="entry-desc">与 AI 进行多轮对话交流</div>
-          <div class="entry-arrow">→</div>
-        </router-link>
-
         <router-link to="/workflow" class="entry-card">
           <div class="entry-icon">🧭</div>
           <div class="entry-name">Workflow</div>

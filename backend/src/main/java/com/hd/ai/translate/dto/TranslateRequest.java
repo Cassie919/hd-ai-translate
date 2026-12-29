@@ -4,12 +4,10 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.util.List;
-
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 public class TranslateRequest {
-    private String chapterTitle;
-    private String sessionId;
+    /** 图片或 PDF 的 data URI，如 data:application/pdf;base64,... 或 data:image/png;base64,... */
+    private String fileData;
 }

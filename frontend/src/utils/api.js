@@ -5,91 +5,22 @@
 import axios from 'axios'
 
 /**
- * 创建新会话，从后端获取 chatId。
- * 对话窗口打开时或新增对话窗口时调用。
- * @returns {Promise<string>} 后端生成的 chatId
+ * 翻译图片或 PDF 文件（data URI），返回逐段翻译结果（含意群 chunks）
+ * @param {string} fileData 图片或 PDF 的 data URI，如 data:image/png;base64,...
+ * @returns {Promise<Array<{index: number, en: string, cn: string, chunks: string[]}>>}
  */
-export async function createChat() {
-  const res = await axios.post('/api/chat/create')
-  return res.data?.chatId
-}
-
-/**
- * 发起对话，携带 chatId 保持多轮记忆。
- * @param {string} message 用户消息
- * @param {string} chatId 会话 ID
- * @returns {Promise<string>} AI 回复内容
- */
-export async function doChat(message, chatId) {
-  const res = await axios.post('/api/chat/do-chat', null, {
-    params: { message, chatId }
-  })
+export async function translateFile(fileData) {
+  const res = await axios.post('/api/translate', { fileData })
   return res.data
 }
 
 /**
- * 查询会话历史记录
- * @param {string} chatId 会话 ID
- * @returns {Promise<{chatId: string, messages: Array<{role: string, content: string}>}>}
+ * 翻译中文文本，返回逐段翻译结果（含意群 chunks）
+ * @param {string} content 待翻译的中文文本
+ * @returns {Promise<Array<{index: number, en: string, cn: string, chunks: string[]}>>}
  */
-export async function getChatHistory(chatId) {
-  const res = await axios.get('/api/chat/history', {
-    params: { chatId }
-  })
-  return res.data
-}
-
-/**
- * 查询所有会话 ID 列表
- * @returns {Promise<string[]>} 会话 ID 列表
- */
-export async function listChatIds() {
-  const res = await axios.get('/api/chat/list')
-  return res.data
-}
-
-/**
- * 获取指定章节的原始内容（后端从源文件重新解析）
- * @param {string} sessionId 会话 ID
- * @param {string} chapterTitle 章节标题
- * @returns {Promise<{chapterTitle: string, content: string}>}
- */
-export async function getChapterContent(sessionId, chapterTitle) {
-  const res = await axios.get('/api/chapter/content', {
-    params: { sessionId, chapterTitle }
-  })
-  return res.data
-}
-
-/**
- * 翻译指定章节
- * @param {string} sessionId 会话 ID
- * @param {string} chapterTitle 章节标题
- * @returns {Promise<Array<{index: number, en: string, cn: string}>>} 逐段翻译结果
- */
-export async function translateChapter(sessionId, chapterTitle) {
-  const res = await axios.post('/api/translate', { sessionId, chapterTitle })
-  return res.data
-}
-
-/**
- * 对翻译结果进行意群划分
- * @param {Array<{index: number, en: string, cn: string}>} items 翻译结果条目
- * @returns {Promise<{items: Array<{index: number, en: string, cn: string, chunks: string[]}>}>}
- */
-export async function phraseChunk(items) {
-  const res = await axios.post('/api/phrase-chunk', { items })
-  return res.data
-}
-
-/**
- * 获取单词例句：从翻译会话的逐句译文里，为指定单词匹配英文原句作为例句、中文作为译文
- * @param {string} sessionId 会话 ID
- * @param {string[]} words 目标单词列表
- * @returns {Promise<{matched: Array<{word: string, sentence: string, translation: string}>, notFound: string[]}>}
- */
-export async function getWordExamples(sessionId, words) {
-  const res = await axios.post('/api/word/examples', { sessionId, words })
+export async function translateText(content) {
+  const res = await axios.post('/api/translate/text', { content })
   return res.data
 }
 
